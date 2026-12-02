@@ -8,7 +8,7 @@ on:
     #   - index.html
     #   - jobs_data.json
   schedule:
-    - cron: "*/20 7-22 * * *"
+    - cron: "0 7-22 * * *"
 
 concurrency:
   group: jobserve-main-updater
