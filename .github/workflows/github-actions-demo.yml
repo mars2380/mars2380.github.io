@@ -9,6 +9,8 @@ on:
     #   - jobs_data.json
   schedule:
     - cron: "0 7-22 * * *"
+  # Keep the legacy scraper available on demand; the main workflow owns scheduled updates.
+  workflow_dispatch:
 
 concurrency:
   group: jobserve-main-updater

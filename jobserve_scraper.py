@@ -36,7 +36,7 @@ URLS = [
     "https://www.jobserve.com/gb/en/mob/jobsearch/results?savedsearchid=4D8DA2CE347175ED",
     "https://www.jobserve.com/gb/en/mob/jobsearch/results?savedsearchid=DE3E429DC7D11447",
     "https://www.jobserve.com/gb/en/mob/jobsearch/results?savedsearchid=AA6A02598408858D",
-    "https://www.jobserve.com/gb/en/mob/jobsearch/results?savedsearchid=7A69F1D9B674924A",
+    # "https://www.jobserve.com/gb/en/mob/jobsearch/results?savedsearchid=7A69F1D9B674924A",
 ]
 
 REQUEST_HEADERS = {
