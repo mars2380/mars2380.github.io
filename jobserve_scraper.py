@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, asdict
@@ -27,7 +26,6 @@ from pathlib import Path
 from typing import Iterable, List
 from urllib.error import URLError
 from urllib.parse import parse_qs, urljoin, urlparse
-from urllib.request import Request, urlopen
 
 URLS = [
     "https://www.jobserve.com/gb/en/mob/jobsearch/results?savedsearchid=ACC44A4FF7C56D07",
@@ -183,19 +181,78 @@ class ResultsSummaryParser(HTMLParser):
         return " | ".join(self._buf)
 
 
-def fetch_html(url: str, timeout: int, insecure: bool = False) -> str:
-    req = Request(url=url, headers=REQUEST_HEADERS)
-    context = ssl._create_unverified_context() if insecure else None
-    attempt = 0
-    while True:
+class PlaywrightFetcher:
+    """Fetch pages in a reusable headless Chromium browser session."""
+
+    def __init__(self, insecure: bool = False) -> None:
+        self.insecure = insecure
+        self._playwright = None
+        self._browser = None
+        self._context = None
+        self._timeout_error = None
+        self._browser_error = None
+
+    def __enter__(self) -> PlaywrightFetcher:
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
         try:
-            with urlopen(req, timeout=timeout, context=context) as response:
-                return response.read().decode("utf-8", errors="replace")
-        except TimeoutError:
-            attempt += 1
-            if attempt == 3:
-                raise
-            time.sleep(attempt)
+            if self._context is not None:
+                self._context.close()
+        finally:
+            try:
+                if self._browser is not None:
+                    self._browser.close()
+            finally:
+                if self._playwright is not None:
+                    self._playwright.stop()
+
+    def _start(self) -> None:
+        from playwright.sync_api import Error as PlaywrightError
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+        from playwright.sync_api import sync_playwright
+
+        self._timeout_error = PlaywrightTimeoutError
+        self._browser_error = PlaywrightError
+        self._playwright = sync_playwright().start()
+        self._browser = self._playwright.chromium.launch(headless=True)
+        self._context = self._browser.new_context(
+            user_agent=REQUEST_HEADERS["User-Agent"],
+            extra_http_headers={
+                key: value
+                for key, value in REQUEST_HEADERS.items()
+                if key != "User-Agent"
+            },
+            ignore_https_errors=self.insecure,
+        )
+
+    def fetch_html(self, url: str, timeout: int) -> str:
+        if self._context is None:
+            self._start()
+
+        for attempt in range(3):
+            page = self._context.new_page()
+            try:
+                page.goto(url, wait_until="networkidle", timeout=timeout * 1000)
+                return page.content()
+            except self._timeout_error:
+                if attempt == 2:
+                    raise
+                time.sleep(attempt + 1)
+            finally:
+                page.close()
+
+        raise RuntimeError("Page fetch ended without a result")
+
+    def is_browser_error(self, error: Exception) -> bool:
+        return self._browser_error is not None and isinstance(
+            error, self._browser_error
+        )
+
+
+def fetch_html(url: str, timeout: int, insecure: bool = False) -> str:
+    with PlaywrightFetcher(insecure=insecure) as fetcher:
+        return fetcher.fetch_html(url, timeout=timeout)
 
 
 def parse_jobs(html: str, source_url: str) -> List[Job]:
@@ -282,9 +339,32 @@ def extract_job_detail_fields(html: str) -> tuple[str, str]:
     return employment_business, contact
 
 
-def enrich_jobs_with_details(jobs: List[Job], timeout: int, insecure: bool) -> None:
+def enrich_jobs_with_details(
+    jobs: List[Job],
+    timeout: int,
+    insecure: bool,
+    fetcher: PlaywrightFetcher | None = None,
+) -> None:
     job_urls = list(dict.fromkeys(job.job_url for job in jobs))
     if not job_urls:
+        return
+
+    if fetcher is not None:
+        detail_cache = {}
+        for completed, job_url in enumerate(job_urls, start=1):
+            try:
+                detail_html = fetcher.fetch_html(job_url, timeout=timeout)
+            except Exception as exc:
+                if not fetcher.is_browser_error(exc):
+                    raise
+                print(f"Warning: could not fetch job details for {job_url}: {exc}")
+                detail_cache[job_url] = ("", "")
+            else:
+                detail_cache[job_url] = extract_job_detail_fields(detail_html)
+            if completed % 25 == 0 or completed == len(job_urls):
+                print(f"  Job details fetched: {completed}/{len(job_urls)}")
+        for job in jobs:
+            job.employment_business, job.contact = detail_cache[job.job_url]
         return
 
     def fetch_details(job_url: str) -> tuple[str, str]:
@@ -345,8 +425,12 @@ def scrape_search_with_pagination(
     delay: float,
     max_pages: int,
     insecure: bool,
+    fetcher: PlaywrightFetcher | None = None,
 ) -> List[Job]:
-    first_html = fetch_html(search_url, timeout=timeout, insecure=insecure)
+    page_fetch = fetcher.fetch_html if fetcher is not None else (
+        lambda url, timeout: fetch_html(url, timeout=timeout, insecure=insecure)
+    )
+    first_html = page_fetch(search_url, timeout=timeout)
     jobs = parse_jobs(first_html, source_url=search_url)
     session_id = _extract_search_session_id(jobs)
     if not session_id:
@@ -360,7 +444,7 @@ def scrape_search_with_pagination(
     for page_number in range(2, max_pages + 1):
         time.sleep(delay)
         page_url = _build_results_page_url(search_url, session_id, page_number)
-        html = fetch_html(page_url, timeout=timeout, insecure=insecure)
+        html = page_fetch(page_url, timeout=timeout)
         page_jobs = parse_jobs(html, source_url=page_url)
         if not page_jobs:
             break
@@ -541,38 +625,45 @@ def main() -> int:
     all_jobs: List[Job] = []
     failed_searches = 0
 
-    if args.input_file:
-        file_path = Path(args.input_file)
-        html = file_path.read_text(encoding="utf-8", errors="replace")
-        parsed_jobs = parse_jobs(html, "https://www.jobserve.com")
-        all_jobs.extend(parsed_jobs)
-    else:
-        for url in URLS:
-            print(f"Fetching: {url}")
-            try:
-                jobs = scrape_search_with_pagination(
-                    search_url=url,
-                    timeout=args.timeout,
-                    delay=args.delay,
-                    max_pages=args.max_pages_per_search,
-                    insecure=args.insecure,
-                )
-                print(f"  Parsed jobs (all pages): {len(jobs)}")
-                all_jobs.extend(jobs)
-            except Exception as exc:
-                failed_searches += 1
-                print(f"  Failed: {exc}")
+    with PlaywrightFetcher(insecure=args.insecure) as fetcher:
+        if args.input_file:
+            file_path = Path(args.input_file)
+            html = file_path.read_text(encoding="utf-8", errors="replace")
+            parsed_jobs = parse_jobs(html, "https://www.jobserve.com")
+            all_jobs.extend(parsed_jobs)
+        else:
+            for url in URLS:
+                print(f"Fetching: {url}")
+                try:
+                    jobs = scrape_search_with_pagination(
+                        search_url=url,
+                        timeout=args.timeout,
+                        delay=args.delay,
+                        max_pages=args.max_pages_per_search,
+                        insecure=args.insecure,
+                        fetcher=fetcher,
+                    )
+                    print(f"  Parsed jobs (all pages): {len(jobs)}")
+                    all_jobs.extend(jobs)
+                except Exception as exc:
+                    failed_searches += 1
+                    print(f"  Failed: {exc}")
 
-        if failed_searches:
-            print("One or more searches failed; existing reports were not overwritten.")
+            if failed_searches:
+                print("One or more searches failed; existing reports were not overwritten.")
+                return 1
+
+        unique_jobs = dedupe_jobs(all_jobs)
+        if not unique_jobs:
+            print("No jobs were returned; existing reports were not overwritten.")
             return 1
 
-    unique_jobs = dedupe_jobs(all_jobs)
-    if not unique_jobs:
-        print("No jobs were returned; existing reports were not overwritten.")
-        return 1
-
-    enrich_jobs_with_details(unique_jobs, timeout=args.timeout, insecure=args.insecure)
+        enrich_jobs_with_details(
+            unique_jobs,
+            timeout=args.timeout,
+            insecure=args.insecure,
+            fetcher=fetcher,
+        )
 
     output_html_path = Path(args.output_html)
     output_json_path = Path(args.output_json)

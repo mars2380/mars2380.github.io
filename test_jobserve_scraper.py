@@ -1,8 +1,10 @@
 from contextlib import redirect_stdout
 from io import StringIO
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import jobserve_scraper
@@ -17,22 +19,58 @@ from jobserve_scraper import (
 
 
 class JobServeParserTests(unittest.TestCase):
-    def test_fetch_html_retries_temporary_timeouts(self):
-        response = MagicMock()
-        response.__enter__.return_value.read.return_value = b"<html>ok</html>"
+    def test_fetch_html_retries_playwright_timeouts(self):
+        class PlaywrightTimeoutError(Exception):
+            pass
+
+        page = MagicMock()
+        page.goto.side_effect = [PlaywrightTimeoutError("temporary timeout"), None]
+        page.content.return_value = "<html>ok</html>"
+        browser_context = MagicMock()
+        browser_context.new_page.return_value = page
+        browser = MagicMock()
+        browser.new_context.return_value = browser_context
+        playwright = MagicMock()
+        playwright.chromium.launch.return_value = browser
+        sync_playwright = MagicMock()
+        sync_playwright.return_value.start.return_value = playwright
+        playwright_module = ModuleType("playwright")
+        playwright_module.__path__ = []
+        sync_api_module = SimpleNamespace(
+            sync_playwright=sync_playwright,
+            TimeoutError=PlaywrightTimeoutError,
+            Error=Exception,
+        )
 
         with (
-            patch(
-                "jobserve_scraper.urlopen",
-                side_effect=[TimeoutError("temporary timeout"), response],
-            ) as urlopen,
+            patch.dict(
+                sys.modules,
+                {
+                    "playwright": playwright_module,
+                    "playwright.sync_api": sync_api_module,
+                },
+            ),
             patch("jobserve_scraper.time.sleep") as sleep,
         ):
             html = fetch_html("https://example.test/search", timeout=1)
 
         self.assertEqual(html, "<html>ok</html>")
-        self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(page.goto.call_count, 2)
+        page.goto.assert_called_with(
+            "https://example.test/search",
+            wait_until="networkidle",
+            timeout=1000,
+        )
         sleep.assert_called_once_with(1)
+        browser.new_context.assert_called_once_with(
+            user_agent=jobserve_scraper.REQUEST_HEADERS["User-Agent"],
+            extra_http_headers={
+                key: value
+                for key, value in jobserve_scraper.REQUEST_HEADERS.items()
+                if key != "User-Agent"
+            },
+            ignore_https_errors=False,
+        )
 
     def test_job_url_uses_job_detail_link_not_results_link(self):
         source_url = (
@@ -169,6 +207,31 @@ class JobServeParserTests(unittest.TestCase):
                 ("Agency Two", "Contact Two"),
                 ("Agency One", "Contact One"),
             ],
+        )
+
+    def test_details_use_the_shared_playwright_fetcher(self):
+        jobs = [
+            Job("Search", "One", "", "https://example.test/one", "London", "1 hour ago"),
+            Job("Search", "One duplicate", "", "https://example.test/one", "London", "1 hour ago"),
+        ]
+        fetcher = MagicMock()
+        fetcher.fetch_html.return_value = "<html></html>"
+
+        with patch(
+            "jobserve_scraper.extract_job_detail_fields",
+            return_value=("Agency One", "Contact One"),
+        ):
+            enrich_jobs_with_details(
+                jobs,
+                timeout=10,
+                insecure=False,
+                fetcher=fetcher,
+            )
+
+        fetcher.fetch_html.assert_called_once_with("https://example.test/one", timeout=10)
+        self.assertEqual(
+            [(job.employment_business, job.contact) for job in jobs],
+            [("Agency One", "Contact One"), ("Agency One", "Contact One")],
         )
 
     def test_failed_searches_do_not_overwrite_existing_reports(self):

@@ -10,7 +10,7 @@ run:
 	python3 jobs_v2.1.py
 # python3 jobs_v2.py > job.txt
 
-run_test:
+run_jobserve_scraper:
 # 	python3 job_test.py
 	python3 jobserve_scraper.py --output-html index.html
 
@@ -29,5 +29,9 @@ git_push: git_pull
 git_pull:
 	@git pull
 	@echo "----------------------------"
+
+run_and_push:
+	$(MAKE) run_jobserve_scraper
+	$(MAKE) git_push
 
 # git remote set-url --push origin https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }} && \
