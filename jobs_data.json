@@ -1256,8 +1256,48 @@
     "job_url": "https://www.jobserve.com/gb/en/mob/job/AB625D5EB8B928F35B?shid=886C157DDCA8D4B7C687&page=6",
     "location": "Reading, Oxfordshire",
     "time": "1 day ago",
-    "employment_business": "Ecs Resource Group Ltd",
-    "contact": "ECS Resource Group Ltd"
+    "employment_business": "",
+    "contact": ""
+  },
+  {
+    "summary": "DevOps | London",
+    "position": "SAP S&A Consultant",
+    "salary": "Market related GBP",
+    "job_url": "https://www.jobserve.com/gb/en/mob/job/9B7FECB41C1A539806?shid=6A550E9F257340899692&page=1",
+    "location": "United Kingdom",
+    "time": "1 hour ago",
+    "employment_business": "",
+    "contact": ""
+  },
+  {
+    "summary": "DevOps | London",
+    "position": "SC Cleared Solution Architect - Cloud/Integration/APIs @ \u00a3750 P/D INSIDE IR35",
+    "salary": "\u00a3750 P/D INSIDE IR35",
+    "job_url": "https://www.jobserve.com/gb/en/mob/job/E4BAB547574B469FB7?shid=6A550E9F257340899692&page=1",
+    "location": "London",
+    "time": "2 hours ago",
+    "employment_business": "",
+    "contact": ""
+  },
+  {
+    "summary": "DevOps | London",
+    "position": "Senior Technical Delivery Manager - SC Cleared @ \u00a3650 P/D Inside IR35",
+    "salary": "\u00a3650 P/D Inside IR35",
+    "job_url": "https://www.jobserve.com/gb/en/mob/job/62D07A98354FC534CF?shid=6A550E9F257340899692&page=1",
+    "location": "London",
+    "time": "2 hours ago",
+    "employment_business": "Korn Ferry",
+    "contact": "Ellie Rua-Fernandez"
+  },
+  {
+    "summary": "DevOps | London",
+    "position": "SC Cleared DevOps Engineer @ \u00a3650 P/D Inside IR35",
+    "salary": "\u00a3650 P/D Inside IR35",
+    "job_url": "https://www.jobserve.com/gb/en/mob/job/67480A4738817D4FBC?shid=6A550E9F257340899692&page=1",
+    "location": "London",
+    "time": "2 hours ago",
+    "employment_business": "Korn Ferry",
+    "contact": "Ellie Rua-Fernandez"
   },
   {
     "summary": "DevOps | London",
@@ -2208,6 +2248,16 @@
     "time": "11 hours ago",
     "employment_business": "Middleware Systems",
     "contact": "Middleware Talents"
+  },
+  {
+    "summary": "SRE | London",
+    "position": "Kafka Architects and Engineer",
+    "salary": "Negotiable",
+    "job_url": "https://www.jobserve.com/gb/en/mob/job/B6EE8BF3F5CF08E2F5?shid=8F6698BAD665255A3086&page=1",
+    "location": "London",
+    "time": "4 hours ago",
+    "employment_business": "",
+    "contact": ""
   },
   {
     "summary": "SRE | London",
